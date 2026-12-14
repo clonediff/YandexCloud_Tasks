@@ -1,0 +1,25 @@
+services:
+  postgres:
+    image: postgres:15
+    container_name: postgres
+    environment:
+      POSTGRES_DB: bookstore
+      POSTGRES_USER: root
+      POSTGRES_PASSWORD: root
+    restart: always
+    volumes:
+      - bookstore-postgres-data:/var/lib/postgresql/data
+  
+  bookstore:
+    image: jmix/jmix-bookstore
+    container_name: bookstore
+    environment:
+      MAIN_DATASOURCE_URL: jdbc:postgresql://postgres/bookstore
+    ports:
+      - "8080:8080"
+    depends_on:
+      - postgres
+    restart: always
+
+volumes:
+  bookstore-postgres-data:
