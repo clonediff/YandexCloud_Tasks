@@ -18,6 +18,35 @@ error_msg() {
     exit 1
 }
 
+docker_compose_content="
+services:
+  postgres:
+    image: postgres:15
+    container_name: postgres
+    environment:
+      POSTGRES_DB: bookstore
+      POSTGRES_USER: root
+      POSTGRES_PASSWORD: root
+    restart: always
+    volumes:
+      - bookstore-postgres-data:/var/lib/postgresql/data
+  
+  bookstore:
+    image: jmix/jmix-bookstore
+    container_name: bookstore
+    environment:
+      MAIN_DATASOURCE_URL: jdbc:postgresql://postgres/bookstore
+    ports:
+      - "8080:8080"
+    depends_on:
+      - postgres
+    restart: always
+
+volumes:
+  bookstore-postgres-data:
+
+"
+
 if [[ $# != 1 ]]; then error_msg "Mode must be passed and nothing else" true; fi
 
 
@@ -59,7 +88,6 @@ case "$1" in
         echo "Checking subnet..."
         if subnet_id=$(yc vpc subnet get ${SUBNET_NAME} \
             --format json \
-            --jq ".id, .network_id" \
             --jq "{id, network_id}" \
             2>/dev/null)
         then
@@ -99,6 +127,10 @@ case "$1" in
                 error_msg "Disk ${DISK_NAME} already exists, ID: ${disk_id}" false;
             fi
 
+            tmp_docker_file=$(mktemp)
+            echo "$docker_compose_content" > "$tmp_docker_file"
+            trap 'rm -f "$tmp_docker_file"' EXIT
+
             vm_info=$(yc compute instance create-with-container \
                 --name ${VM_NAME} \
                 --hostname ${VM_NAME} \
@@ -111,8 +143,9 @@ case "$1" in
                 --preemptible=true \
                 --network-interface "subnet-id=${subnet_id},nat-ip-version=ipv4,ipv4-address=auto" \
                 --ssh-key "${SSH_KEY_PUB}" \
-                --docker-compose-file "docker-compose.yml" \
+                --docker-compose-file "$tmp_docker_file" \
                 --format json)
+            rm -f "$tmp_docker_file"
 
             echo "Virtual machine ${VM_NAME} created with ID: $(jq -r ".id" <<< "${vm_info}")"
         fi
